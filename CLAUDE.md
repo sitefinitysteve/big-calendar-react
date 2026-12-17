@@ -164,3 +164,7 @@ When porting from the Vue source at `/Users/steve/Apps/vue-plugins/big-calendar-
 - `@click` → `onClick`; `:class` → `className` + `cn()`
 - Template slots (`<slot />`) → `children` prop
 - Vue's `@contextmenu.capture` → React `onContextMenuCapture`; `instance.vnode.props?.[name]` listener check → simply test whether the callback prop is defined
+
+## Releases
+
+- **GitHub Release titles are ONLY the version number** (e.g. `v1.4.2`). Never append an em-dash or summary text to the release title — put all details in the release body.
