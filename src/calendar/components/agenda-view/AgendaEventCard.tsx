@@ -8,7 +8,7 @@ import type { IEvent } from '@/calendar/interfaces'
 import type { TLegacyEventColor } from '@/calendar/types'
 import { useCalendarLabels } from '@/calendar/labels'
 import { useTimeFormatter } from '@/calendar/hooks/useTimeFormatter'
-import { isLegacyColor, useCalendarCustomization } from '@/calendar/customization'
+import { isLegacyColor, useCalendarCustomization, useIsEventSelected } from '@/calendar/customization'
 
 const agendaCardVariants = cva(
   'bc-event-card flex select-none items-center justify-between gap-3 rounded-md border p-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
@@ -48,11 +48,11 @@ function AgendaEventCard({ event, eventCurrentDay, eventTotalDays, onOpenDetails
   const labels = useCalendarLabels()
   const formatTime = useTimeFormatter()
   const badgeVariant = useCalendarStore((s) => s.badgeVariant)
-  const { renderEvent, renderAgendaEvent, selectedEventId, classNames } = useCalendarCustomization()
+  const { renderEvent, renderAgendaEvent, classNames } = useCalendarCustomization()
+  const selected = useIsEventSelected(event.id)
   const renderer = renderAgendaEvent ?? renderEvent
 
   const legacy = isLegacyColor(event.color)
-  const selected = selectedEventId != null && selectedEventId === event.id
   const colorVariant = legacy
     ? badgeVariant === 'dot'
       ? (`${event.color as TLegacyEventColor}-dot` as const)

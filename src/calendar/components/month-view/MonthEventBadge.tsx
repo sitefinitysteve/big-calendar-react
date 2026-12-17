@@ -7,7 +7,7 @@ import type { IEvent } from '@/calendar/interfaces'
 import type { TLegacyEventColor } from '@/calendar/types'
 import { useCalendarLabels } from '@/calendar/labels'
 import { useTimeFormatter } from '@/calendar/hooks/useTimeFormatter'
-import { isLegacyColor, useCalendarCustomization, type TEventRenderView } from '@/calendar/customization'
+import { isLegacyColor, useCalendarCustomization, useIsEventSelected, type TEventRenderView } from '@/calendar/customization'
 
 interface MonthEventBadgeProps {
   event: IEvent
@@ -67,26 +67,28 @@ function MonthEventBadge({
   const labels = useCalendarLabels()
   const formatTime = useTimeFormatter()
   const badgeVariant = useCalendarStore((s) => s.badgeVariant)
-  const { renderEvent, renderMonthEvent, selectedEventId, classNames } = useCalendarCustomization()
+  const { renderEvent, renderMonthEvent, classNames } = useCalendarCustomization()
+  const selected = useIsEventSelected(event.id)
   const renderer = renderMonthEvent ?? renderEvent
 
-  function getPosition(): 'first' | 'middle' | 'last' | 'none' {
-    if (position) return position
+  const parsedStart = parseISO(event.startDate)
+  const parsedEnd = event.startDate === event.endDate ? parsedStart : parseISO(event.endDate)
+  const itemStart = startOfDay(parsedStart)
+  const itemEnd = endOfDay(parsedEnd)
 
-    const itemStart = startOfDay(parseISO(event.startDate))
-    const itemEnd = endOfDay(parseISO(event.endDate))
+  if (cellDate < itemStart || cellDate > itemEnd) return null
 
-    if (eventCurrentDay && eventTotalDays) return 'none'
-    if (isSameDay(itemStart, itemEnd)) return 'none'
-    if (isSameDay(cellDate, itemStart)) return 'first'
-    if (isSameDay(cellDate, itemEnd)) return 'last'
-    return 'middle'
-  }
-
-  function isVisible(): boolean {
-    const itemStart = startOfDay(parseISO(event.startDate))
-    const itemEnd = endOfDay(parseISO(event.endDate))
-    return !(cellDate < itemStart || cellDate > itemEnd)
+  let currentPosition: 'first' | 'middle' | 'last' | 'none'
+  if (position) {
+    currentPosition = position
+  } else if ((eventCurrentDay && eventTotalDays) || isSameDay(itemStart, itemEnd)) {
+    currentPosition = 'none'
+  } else if (isSameDay(cellDate, itemStart)) {
+    currentPosition = 'first'
+  } else if (isSameDay(cellDate, itemEnd)) {
+    currentPosition = 'last'
+  } else {
+    currentPosition = 'middle'
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -96,11 +98,7 @@ function MonthEventBadge({
     }
   }
 
-  if (!isVisible()) return null
-
-  const currentPosition = getPosition()
   const legacy = isLegacyColor(event.color)
-  const selected = selectedEventId != null && selectedEventId === event.id
   const legacyColor = legacy
     ? badgeVariant === 'dot'
       ? (`${event.color as TLegacyEventColor}-dot` as const)
@@ -130,7 +128,7 @@ function MonthEventBadge({
       </div>
 
       {['first', 'none'].includes(currentPosition) && !event.isAllDay && (
-        <span>{formatTime(new Date(event.startDate), 'event')}</span>
+        <span>{formatTime(parsedStart, 'event')}</span>
       )}
     </>
   )

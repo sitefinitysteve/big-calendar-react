@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { IEvent } from '@/calendar/interfaces'
 import type { TBadgeVariant, TLegacyEventColor } from '@/calendar/types'
@@ -87,4 +87,60 @@ export const CalendarCustomizationContext =
 
 export function useCalendarCustomization(): ICalendarCustomization {
   return useContext(CalendarCustomizationContext)
+}
+
+/**
+ * Per-instance subscription store for `selectedEventId`.
+ * Keeping selection out of `CalendarCustomizationContext` ensures clicking an
+ * event only re-renders the previously-selected and newly-selected leaf badges,
+ * instead of every DayCell and event in the grid.
+ */
+export interface ISelectedEventStore {
+  get: () => number | null | undefined
+  set: (value: number | null | undefined) => void
+  subscribe: (listener: () => void) => () => void
+}
+
+export function createSelectedEventStore(initial?: number | null): ISelectedEventStore {
+  let current = initial
+  const listeners = new Set<() => void>()
+
+  return {
+    get: () => current,
+    set: (value) => {
+      if (Object.is(current, value)) return
+      current = value
+      listeners.forEach((listener) => listener())
+    },
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+export const CalendarSelectedEventContext = createContext<ISelectedEventStore | null>(null)
+
+/** Subscribe to whether a single event ID is selected (re-renders only on boolean flip). */
+export function useIsEventSelected(eventId: number): boolean {
+  const store = useContext(CalendarSelectedEventContext)
+  const fallback = useContext(CalendarCustomizationContext).selectedEventId
+
+  return useSyncExternalStore(
+    store ? store.subscribe : noopSubscribe,
+    () => {
+      const selectedId = store ? store.get() : fallback
+      return selectedId != null && selectedId === eventId
+    },
+    () => {
+      const selectedId = store ? store.get() : fallback
+      return selectedId != null && selectedId === eventId
+    }
+  )
+}
+
+function noopSubscribe(): () => void {
+  return () => {}
 }

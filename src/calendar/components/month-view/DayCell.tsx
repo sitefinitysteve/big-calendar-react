@@ -4,15 +4,18 @@ import { useCalendarStore } from '@/stores/calendar'
 import EventBullet from '@/calendar/components/month-view/EventBullet'
 import MonthEventBadge from '@/calendar/components/month-view/MonthEventBadge'
 import { cn } from '@/lib/utils'
-import { getMonthCellEvents } from '@/calendar/helpers'
+import { getMonthCellEvents, type IMonthCellEvent } from '@/calendar/helpers'
 import type { ICalendarCell, IEvent } from '@/calendar/interfaces'
 import { useCalendarLabels, useWeekStartsOn } from '@/calendar/labels'
 import { useCalendarCustomization } from '@/calendar/customization'
 
 interface DayCellProps {
   cell: ICalendarCell
-  events: IEvent[]
-  eventPositions: Record<string, number>
+  /** Pre-bucketed events for this cell (fast O(1) path from CalendarMonthView). */
+  cellEvents?: IMonthCellEvent[]
+  /** Fallback when DayCell is rendered standalone without pre-bucketed `cellEvents`. */
+  events?: IEvent[]
+  eventPositions?: Record<string, number>
   onOpenDetails?: (event: IEvent) => void
   onSelectDay?: (date: Date) => void
 }
@@ -23,6 +26,7 @@ const DEFAULT_LIST_HEIGHT = 94
 
 function DayCell({
   cell,
+  cellEvents: prebucketedEvents,
   events,
   eventPositions,
   onOpenDetails,
@@ -35,16 +39,31 @@ function DayCell({
     useCalendarCustomization()
 
   const cellEvents = useMemo(
-    () => getMonthCellEvents(cell.date, events, eventPositions),
-    [cell.date, events, eventPositions]
+    () =>
+      prebucketedEvents ??
+      getMonthCellEvents(cell.date, events ?? [], eventPositions ?? {}),
+    [prebucketedEvents, cell.date, events, eventPositions]
   )
+
+  const cellStartDate = useMemo(() => startOfDay(cell.date), [cell.date])
+  const dateString = useMemo(() => format(cell.date, 'yyyy-MM-dd'), [cell.date])
+
+  const eventsByPosition = useMemo(() => {
+    const slots: (IMonthCellEvent | undefined)[] = Array.from(
+      { length: maxEventsPerDayCell },
+      () => undefined
+    )
+    for (let i = 0; i < cellEvents.length; i++) {
+      const ev = cellEvents[i]!
+      if (ev.position >= 0 && ev.position < maxEventsPerDayCell && !slots[ev.position]) {
+        slots[ev.position] = ev
+      }
+    }
+    return slots
+  }, [cellEvents, maxEventsPerDayCell])
 
   const isFirstColumn = cell.date.getDay() === weekStartsOn
   const isDefaultMax = maxEventsPerDayCell === DEFAULT_MAX_VISIBLE_EVENTS
-  const positions = useMemo(
-    () => Array.from({ length: maxEventsPerDayCell }, (_, i) => i),
-    [maxEventsPerDayCell]
-  )
   const hiddenCount = cellEvents.length - maxEventsPerDayCell
 
   function handleClick() {
@@ -61,7 +80,7 @@ function DayCell({
 
   return (
     <div
-      data-date={format(cell.date, 'yyyy-MM-dd')}
+      data-date={dateString}
       className={cn(
         'flex h-full flex-col gap-1 border-l border-t py-1.5 lg:pb-2 lg:pt-1',
         isFirstColumn && 'border-l-0',
@@ -98,9 +117,7 @@ function DayCell({
               } as React.CSSProperties)
         }
       >
-        {positions.map((position) => {
-          const event = cellEvents.find((e) => e.position === position)
-          return (
+        {eventsByPosition.map((event, position) => (
             <div key={position} className="lg:flex-1">
               {event && (
                 <>
@@ -125,14 +142,13 @@ function DayCell({
                   <MonthEventBadge
                     className="hidden lg:flex"
                     event={event}
-                    cellDate={startOfDay(cell.date)}
+                    cellDate={cellStartDate}
                     onOpenDetails={onOpenDetails}
                   />
                 </>
               )}
             </div>
-          )
-        })}
+        ))}
       </div>
 
       {hiddenCount > 0 &&
@@ -143,7 +159,7 @@ function DayCell({
               'h-4.5 px-1.5 text-left text-xs font-semibold text-muted-foreground hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
               !cell.currentMonth && 'opacity-50'
             )}
-            onClick={() => onShowMore(format(cell.date, 'yyyy-MM-dd'))}
+            onClick={() => onShowMore(dateString)}
           >
             {moreLabel}
           </button>

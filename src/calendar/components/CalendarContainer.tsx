@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { format } from 'date-fns'
 import type { Locale } from 'date-fns'
@@ -18,7 +18,12 @@ import type {
   TEventRenderer,
   TTimeFormatter,
 } from '@/calendar/customization'
-import { CalendarCustomizationContext } from '@/calendar/customization'
+import {
+  CalendarCustomizationContext,
+  CalendarSelectedEventContext,
+  createSelectedEventStore,
+  type ISelectedEventStore,
+} from '@/calendar/customization'
 import { cn } from '@/lib/utils'
 import { useCalendarStore } from '@/stores/calendar'
 import { useFilteredEvents } from '@/calendar/hooks/useFilteredEvents'
@@ -168,12 +173,22 @@ export default function BigCalendar({
   const mergedLabels = useMemo(() => ({ ...DEFAULT_LABELS, ...labels }), [labels])
   const flags = useMemo(() => ({ showViewTooltips, weekStartsOn }), [showViewTooltips, weekStartsOn])
 
+  const selectedEventStoreRef = useRef<ISelectedEventStore | null>(null)
+  if (selectedEventStoreRef.current === null) {
+    selectedEventStoreRef.current = createSelectedEventStore(selectedEventId)
+  }
+  const selectedEventIdRef = useRef(selectedEventId)
+  selectedEventIdRef.current = selectedEventId
+
+  useEffect(() => {
+    selectedEventStoreRef.current?.set(selectedEventId)
+  }, [selectedEventId])
+
   const customization = useMemo<ICalendarCustomization>(
     () => ({
       renderEvent,
       renderMonthEvent,
       renderAgendaEvent,
-      selectedEventId,
       hourHeight,
       height,
       autoHeight,
@@ -188,7 +203,6 @@ export default function BigCalendar({
       renderEvent,
       renderMonthEvent,
       renderAgendaEvent,
-      selectedEventId,
       hourHeight,
       height,
       autoHeight,
@@ -230,7 +244,8 @@ export default function BigCalendar({
     (event: IEvent) => {
       onEventClick?.(event)
       // Clicking the already-selected event clears the selection.
-      onSelectedEventChange?.(selectedEventId != null && selectedEventId === event.id ? null : event)
+      const currentSelected = selectedEventIdRef.current
+      onSelectedEventChange?.(currentSelected != null && currentSelected === event.id ? null : event)
       // Built-in read dialog is opt-out: set `openDetailsOnEventClick={false}` to
       // handle event clicks entirely in your own app.
       if (openDetailsOnEventClick) {
@@ -238,7 +253,7 @@ export default function BigCalendar({
         setDetailsOpen(true)
       }
     },
-    [onEventClick, onSelectedEventChange, openDetailsOnEventClick, selectedEventId]
+    [onEventClick, onSelectedEventChange, openDetailsOnEventClick]
   )
 
   const handleEdit = useCallback((event: IEvent) => {
@@ -386,6 +401,7 @@ export default function BigCalendar({
     <CalendarLabelsContext.Provider value={mergedLabels}>
       <CalendarFlagsContext.Provider value={flags}>
         <CalendarDateLocaleContext.Provider value={dateLocale}>
+         <CalendarSelectedEventContext.Provider value={selectedEventStoreRef.current}>
          <CalendarCustomizationContext.Provider value={customization}>
           <CalendarContextMenu commands={menuCommands} onSelect={handleCommandSelect}>
             <div
@@ -488,6 +504,7 @@ export default function BigCalendar({
             />
           )}
          </CalendarCustomizationContext.Provider>
+         </CalendarSelectedEventContext.Provider>
         </CalendarDateLocaleContext.Provider>
       </CalendarFlagsContext.Provider>
     </CalendarLabelsContext.Provider>

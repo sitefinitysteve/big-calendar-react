@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import type { IEvent } from '@/calendar/interfaces'
 import type { TLegacyEventColor } from '@/calendar/types'
 import { useTimeFormatter } from '@/calendar/hooks/useTimeFormatter'
-import { isLegacyColor, useCalendarCustomization } from '@/calendar/customization'
+import { isLegacyColor, useCalendarCustomization, useIsEventSelected } from '@/calendar/customization'
 import type { TEventRenderView } from '@/calendar/customization'
 
 interface EventBlockProps {
@@ -47,7 +47,8 @@ const calendarWeekEventCardVariants = cva(
 function EventBlock({ event, className, view = 'week', onOpenDetails }: EventBlockProps) {
   const badgeVariant = useCalendarStore((s) => s.badgeVariant)
   const formatTime = useTimeFormatter()
-  const { renderEvent, selectedEventId, hourHeight, classNames } = useCalendarCustomization()
+  const { renderEvent, hourHeight, classNames } = useCalendarCustomization()
+  const selected = useIsEventSelected(event.id)
 
   const start = useMemo(() => parseISO(event.startDate), [event.startDate])
   const end = useMemo(() => parseISO(event.endDate), [event.endDate])
@@ -58,7 +59,6 @@ function EventBlock({ event, className, view = 'week', onOpenDetails }: EventBlo
   )
 
   const legacy = isLegacyColor(event.color)
-  const selected = selectedEventId != null && selectedEventId === event.id
   const custom = !!renderEvent
 
   const color = useMemo(() => {

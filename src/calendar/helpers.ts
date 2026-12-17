@@ -15,8 +15,6 @@ import {
   format,
   parseISO,
   differenceInMinutes,
-  eachDayOfInterval,
-  startOfDay,
   differenceInDays,
   endOfYear,
   startOfYear,
@@ -237,58 +235,174 @@ export function getCalendarCells(selectedDate: Date, weekStartsOn: TWeekStartsOn
   return [...prevMonthCells, ...currentMonthCells, ...nextMonthCells]
 }
 
-export function calculateMonthEventPositions(multiDayEvents: IEvent[], singleDayEvents: IEvent[], selectedDate: Date, maxVisible = 3) {
-  const monthStart = startOfMonth(selectedDate)
-  const monthEnd = endOfMonth(selectedDate)
+export interface IMonthCellEvent extends IEvent {
+  position: number
+  isMultiDay: boolean
+}
 
-  const eventPositions: { [key: string]: number } = {}
-  const occupiedPositions: { [key: string]: boolean[] } = {}
+/** Fast local-date key (`YYYY-M-D`) for internal day-bucket maps. */
+export function toDateKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
 
-  eachDayOfInterval({ start: monthStart, end: monthEnd }).forEach(day => {
-    occupiedPositions[day.toISOString()] = Array.from({ length: maxVisible }, () => false)
-  })
+export function calculateMonthEventPositions(
+  multiDayEvents: IEvent[],
+  singleDayEvents: IEvent[],
+  selectedDate: Date,
+  maxVisible = 3
+) {
+  const year = selectedDate.getFullYear()
+  const month = selectedDate.getMonth()
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+  const monthStart = new Date(year, month, 1, 0, 0, 0, 0)
+  const monthEnd = new Date(year, month, daysInMonth, 23, 59, 59, 999)
 
-  const sortedEvents = [
-    ...multiDayEvents.sort((a, b) => {
-      const aDuration = differenceInDays(parseISO(a.endDate), parseISO(a.startDate))
-      const bDuration = differenceInDays(parseISO(b.endDate), parseISO(b.startDate))
-      return bDuration - aDuration || parseISO(a.startDate).getTime() - parseISO(b.startDate).getTime()
-    }),
-    ...singleDayEvents.sort((a, b) => parseISO(a.startDate).getTime() - parseISO(b.startDate).getTime()),
-  ]
+  const eventPositions: Record<string, number> = {}
+  // Indexed 0..daysInMonth-1 -> boolean[maxVisible]
+  const occupied: boolean[][] = Array.from({ length: daysInMonth }, () =>
+    Array.from({ length: maxVisible }, () => false)
+  )
 
-  sortedEvents.forEach(event => {
-    const eventStart = parseISO(event.startDate)
-    const eventEnd = parseISO(event.endDate)
-    const eventDays = eachDayOfInterval({
-      start: eventStart < monthStart ? monthStart : eventStart,
-      end: eventEnd > monthEnd ? monthEnd : eventEnd,
+  const parsedMulti = multiDayEvents
+    .map((event) => {
+      const start = parseISO(event.startDate)
+      const end = parseISO(event.endDate)
+      return {
+        event,
+        start,
+        end,
+        startMs: start.getTime(),
+        duration: differenceInDays(end, start),
+      }
     })
+    .sort((a, b) => b.duration - a.duration || a.startMs - b.startMs)
+
+  const parsedSingle = singleDayEvents
+    .map((event) => {
+      const start = parseISO(event.startDate)
+      const end = parseISO(event.endDate)
+      return {
+        event,
+        start,
+        end,
+        startMs: start.getTime(),
+      }
+    })
+    .sort((a, b) => a.startMs - b.startMs)
+
+  const assign = (item: { event: IEvent; start: Date; end: Date }) => {
+    const startIdx = item.start < monthStart ? 0 : item.start.getDate() - 1
+    const endIdx = item.end > monthEnd ? daysInMonth - 1 : item.end.getDate() - 1
+
+    if (startIdx > endIdx || startIdx >= daysInMonth || endIdx < 0) return
 
     let position = -1
-
-    for (let i = 0; i < maxVisible; i++) {
-      if (
-        eventDays.every(day => {
-          const dayPositions = occupiedPositions[startOfDay(day).toISOString()]
-          return dayPositions && !dayPositions[i]
-        })
-      ) {
-        position = i
+    for (let slot = 0; slot < maxVisible; slot++) {
+      let free = true
+      for (let d = startIdx; d <= endIdx; d++) {
+        if (occupied[d]![slot]) {
+          free = false
+          break
+        }
+      }
+      if (free) {
+        position = slot
         break
       }
     }
 
     if (position !== -1) {
-      eventDays.forEach(day => {
-        const dayKey = startOfDay(day).toISOString()
-        occupiedPositions[dayKey]![position] = true
+      for (let d = startIdx; d <= endIdx; d++) {
+        occupied[d]![position] = true
+      }
+      eventPositions[item.event.id] = position
+    }
+  }
+
+  for (let i = 0; i < parsedMulti.length; i++) assign(parsedMulti[i]!)
+  for (let i = 0; i < parsedSingle.length; i++) assign(parsedSingle[i]!)
+
+  return eventPositions
+}
+
+/**
+ * Bucket all month-view events into a `toDateKey(date)` map in a single O(Events)
+ * pass instead of re-scanning and re-parsing every event for all 35-42 cells.
+ */
+export function groupMonthEventsByDay(
+  cells: ICalendarCell[],
+  events: IEvent[],
+  eventPositions: Record<string, number>
+): Map<string, IMonthCellEvent[]> {
+  const buckets = new Map<string, IMonthCellEvent[]>()
+  if (cells.length === 0 || events.length === 0) return buckets
+
+  const firstCell = cells[0]!.date
+  const lastCell = cells[cells.length - 1]!.date
+  const gridStart = new Date(firstCell.getFullYear(), firstCell.getMonth(), firstCell.getDate(), 0, 0, 0, 0)
+  const gridEnd = new Date(lastCell.getFullYear(), lastCell.getMonth(), lastCell.getDate(), 23, 59, 59, 999)
+
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i]!
+    const eventStart = parseISO(event.startDate)
+    const eventEnd = parseISO(event.endDate)
+
+    if (eventEnd < gridStart || eventStart > gridEnd) continue
+
+    const isMultiDay = !isSameDay(eventStart, eventEnd) || !!event.isAllDay
+    const cellEvent: IMonthCellEvent = {
+      ...event,
+      position: eventPositions[event.id] ?? -1,
+      isMultiDay,
+    }
+
+    const startDay = eventStart < gridStart
+      ? gridStart
+      : new Date(eventStart.getFullYear(), eventStart.getMonth(), eventStart.getDate())
+    const endDay = eventEnd > gridEnd
+      ? new Date(lastCell.getFullYear(), lastCell.getMonth(), lastCell.getDate())
+      : new Date(eventEnd.getFullYear(), eventEnd.getMonth(), eventEnd.getDate())
+
+    // Fast path: 99% of calendar events start and end on the same day.
+    if (
+      startDay.getFullYear() === endDay.getFullYear() &&
+      startDay.getMonth() === endDay.getMonth() &&
+      startDay.getDate() === endDay.getDate()
+    ) {
+      const key = toDateKey(startDay)
+      let list = buckets.get(key)
+      if (!list) {
+        list = []
+        buckets.set(key, list)
+      }
+      list.push(cellEvent)
+      continue
+    }
+
+    const cursor = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate())
+    while (cursor <= endDay) {
+      const key = toDateKey(cursor)
+      let list = buckets.get(key)
+      if (!list) {
+        list = []
+        buckets.set(key, list)
+      }
+      list.push(cellEvent)
+      cursor.setDate(cursor.getDate() + 1)
+    }
+  }
+
+  buckets.forEach((list) => {
+    if (list.length > 1) {
+      list.sort((a, b) => {
+        if (a.isMultiDay && !b.isMultiDay) return -1
+        if (!a.isMultiDay && b.isMultiDay) return 1
+        return a.position - b.position
       })
-      eventPositions[event.id] = position
     }
   })
 
-  return eventPositions
+  return buckets
 }
 
 export function getMonthCellEvents(date: Date, events: IEvent[], eventPositions: Record<string, number>) {

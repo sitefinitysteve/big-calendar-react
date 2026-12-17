@@ -5,8 +5,10 @@ import { useEventPositioning } from '@/calendar/hooks/useEventPositioning'
 import DayCell from '@/calendar/components/month-view/DayCell'
 import type { IEvent } from '@/calendar/interfaces'
 import { useCalendarLabels, useWeekStartsOn } from '@/calendar/labels'
-import { weekdayLabels } from '@/calendar/helpers'
+import { weekdayLabels, groupMonthEventsByDay, toDateKey, type IMonthCellEvent } from '@/calendar/helpers'
 import { useCalendarCustomization } from '@/calendar/customization'
+
+const EMPTY_CELL_EVENTS: IMonthCellEvent[] = []
 
 interface CalendarMonthViewProps {
   singleDayEvents: IEvent[]
@@ -39,6 +41,11 @@ export default function CalendarMonthView({
     [multiDayEvents, singleDayEvents]
   )
 
+  const eventsByDay = useMemo(
+    () => groupMonthEventsByDay(cells, allEvents, eventPositions),
+    [cells, allEvents, eventPositions]
+  )
+
   const WEEK_DAYS = useMemo(() => weekdayLabels(labels, weekStartsOn), [labels, weekStartsOn])
 
   return (
@@ -52,16 +59,18 @@ export default function CalendarMonthView({
       </div>
 
       <div className="grid grid-cols-7 overflow-hidden">
-        {cells.map((cell) => (
-          <DayCell
-            key={cell.date.toISOString()}
-            cell={cell}
-            events={allEvents}
-            eventPositions={eventPositions}
-            onOpenDetails={onOpenDetails}
-            onSelectDay={onSelectDay}
-          />
-        ))}
+        {cells.map((cell) => {
+          const dayKey = toDateKey(cell.date)
+          return (
+            <DayCell
+              key={dayKey}
+              cell={cell}
+              cellEvents={eventsByDay.get(dayKey) ?? EMPTY_CELL_EVENTS}
+              onOpenDetails={onOpenDetails}
+              onSelectDay={onSelectDay}
+            />
+          )
+        })}
       </div>
     </div>
   )

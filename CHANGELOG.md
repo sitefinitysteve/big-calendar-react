@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.2
+
+Performance release for large calendars (1,000+ events across a multi-month range). No API
+changes and no change to what the calendar renders.
+
+### Performance
+
+- **O(Events) month-view day bucketing.** `CalendarMonthView` now buckets visible events into a
+  local-date map once via `groupMonthEventsByDay()` and hands each `DayCell` only its own events,
+  replacing the previous `O(Cells × Events)` per-cell scan and repeated `parseISO` calls. The
+  existing `getMonthCellEvents` helper remains exported for standalone callers.
+- **Faster month slot positioning.** `calculateMonthEventPositions` now pre-parses event start/end
+  dates once before sorting (eliminating `parseISO` inside sort comparators) and tracks slot
+  occupancy in an integer-indexed `daysInMonth` matrix instead of `eachDayOfInterval` +
+  `toISOString()` map lookups.
+- **Single-pass event filtering.** `useFilteredEvents` hoists range bounds outside the loop,
+  parses each event's dates once while partitioning `filteredEvents`, `singleDayEvents`, and
+  `multiDayEvents` in one pass, and skips building `eventStartDates` outside the `year` view.
+- **Isolated event selection.** `selectedEventId` now flows through a per-instance
+  `useSyncExternalStore` subscription (`useIsEventSelected`) instead of
+  `CalendarCustomizationContext`, and `handleOpenDetails` stays referentially stable across
+  selection changes. Clicking an event now re-renders only the previously-selected and
+  newly-selected event badges rather than every `DayCell` and badge in the grid.
+- **Single-parse `MonthEventBadge`.** Parses `startDate` / `endDate` once per render instead of
+  separately in visibility and position checks, and reuses the parsed start date for `formatTime`.
+
 ## 1.4.1
 
 Dependency refresh. No API changes and no change to what the calendar renders; the published
